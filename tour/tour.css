@@ -1,0 +1,107 @@
+:root { color-scheme: dark; --edge: rgba(255,255,255,.16); --glass: rgba(18,18,20,.62); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; overscroll-behavior: none;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid #64d2ff; outline-offset: 2px; }
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+#view.dragging { cursor: grabbing; }
+
+header { position: fixed; inset: 0 0 auto; display: flex; justify-content: space-between; gap: 12px; pointer-events: none;
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 48px calc(18px + env(safe-area-inset-left));
+  background: linear-gradient(rgba(0,0,0,.62), transparent); }
+header > div { min-width: 0; }
+h1 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#subtitle { margin: 3px 0 0; color: rgba(255,255,255,.78); font-size: 14px; }
+nav { display: flex; gap: 8px; flex: none; }
+
+.round, .pill, #hint, #rooms button, #plan-tabs button {
+  background: var(--glass); border: 1px solid var(--edge); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.round { pointer-events: auto; width: 44px; height: 44px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.round svg { width: 21px; height: 21px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.round:hover, #rooms button:hover { background: rgba(60,60,66,.7); }
+.round[aria-expanded="true"] { background: #fff; }
+.round[aria-expanded="true"] svg { stroke: #000; }
+.pill { border-radius: 999px; padding: 11px 22px; font-weight: 600; background: #fff; color: #000; }
+
+/* Floor markers: rings lying on the floor, with the name above. */
+.spot { position: fixed; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; padding: 0; border: 0; background: none;
+  display: grid; place-items: center; will-change: transform; }
+.spot i { display: block; border-radius: 50%; border: 4px solid #fff; background: rgba(255,255,255,.22);
+  box-shadow: 0 2px 14px rgba(0,0,0,.45); transition: background .2s; }
+.spot:hover i { background: rgba(255,255,255,.5); }
+.spot span { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, 10px); white-space: nowrap; max-width: 60vw;
+  overflow: hidden; text-overflow: ellipsis; background: rgba(0,0,0,.6); font-size: 13px; font-weight: 600; padding: 4px 11px; border-radius: 999px; }
+
+/* Only the names take clicks: floor rings can lie under the fade above them. */
+#rooms { position: fixed; inset: auto 0 0; pointer-events: none; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  padding: 40px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  background: linear-gradient(transparent, rgba(0,0,0,.66)); }
+#rooms::-webkit-scrollbar { display: none; }
+#rooms button { flex: none; pointer-events: auto; min-height: 44px; border-radius: 999px; padding: 0 17px; font-size: 14px; font-weight: 600; }
+#rooms button:first-child { margin-left: auto; }
+#rooms button:last-child { margin-right: auto; }
+#rooms button[aria-current="true"] { background: #fff; color: #000; }
+
+#hint { position: fixed; left: 50%; top: calc(76px + env(safe-area-inset-top)); transform: translateX(-50%); margin: 0;
+  max-width: calc(100vw - 32px); width: max-content; text-align: center; font-size: 14px; padding: 9px 16px; border-radius: 20px;
+  pointer-events: none; transition: opacity .5s; }
+#hint.gone { opacity: 0; }
+/* Beside the floor plan, which is open from the start on wide screens. */
+@media (min-width: 901px) { body:has(#plan:not([hidden])) #hint { left: calc((100vw - 456px) / 2); max-width: calc(100vw - 488px); } }
+
+#plan { position: fixed; right: calc(16px + env(safe-area-inset-right)); top: calc(72px + env(safe-area-inset-top));
+  max-width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
+  padding: 10px; border-radius: 22px; background: #fff; color: #000; box-shadow: 0 12px 44px rgba(0,0,0,.5); }
+#plan-tabs { display: flex; gap: 6px; overflow-x: auto; flex: none; }
+#plan-tabs:not(:empty) { padding-bottom: 8px; }
+#plan-tabs button { flex: none; border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600; background: #eee; color: #000; border-color: transparent; }
+#plan-tabs button[aria-current="true"] { background: #000; color: #fff; }
+#plan-map { position: relative; min-height: 0; align-self: center; }
+#plan-image { display: block; max-width: 100%; max-height: calc(100dvh - 180px); border-radius: 12px; }
+#plan-tabs:not(:empty) + #plan-map #plan-image { max-height: calc(100dvh - 224px); }
+#plan-view { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from -35deg, rgba(10,132,255,.75) 70deg, transparent 0);
+  -webkit-mask: radial-gradient(closest-side, #000 20%, transparent); mask: radial-gradient(closest-side, #000 20%, transparent); }
+#plan-map button { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+#plan-map button::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: #1c1c1e; border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.45); }
+#plan-map button[aria-current="true"]::before { background: #0a84ff; box-shadow: 0 0 0 3px rgba(10,132,255,.3), 0 1px 6px rgba(0,0,0,.45); }
+
+#status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  gap: 8px; padding: 32px; pointer-events: none; transition: opacity .4s; }
+#status.solid { background: #000; }
+#status .pill { pointer-events: auto; }
+/* A message above a picture stays below the plan and the names of the rooms. */
+#status.card { inset: auto 16px calc(92px + env(safe-area-inset-bottom)); margin: 0 auto; width: fit-content; padding: 18px 26px; pointer-events: auto;
+  background: rgba(18,18,20,.86); border: 1px solid var(--edge); border-radius: 24px; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+#status.card h2 { font-size: 17px; }
+#status.card .pill { margin-top: 8px; }
+#status h2 { margin: 0; font-size: 21px; font-weight: 750; letter-spacing: -.01em; }
+#status p { margin: 0; max-width: 34ch; color: rgba(255,255,255,.7); }
+#status h2:empty, #status p:empty { display: none; }
+#status .pill { margin-top: 14px; }
+#spinner { width: 34px; height: 34px; margin-bottom: 8px; border-radius: 50%; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+/* Only stays if the program cannot run. */
+#old { visibility: hidden; animation: appear 0s 15s forwards; }
+@keyframes appear { to { visibility: visible; } }
+
+dialog { border: 1px solid var(--edge); border-radius: 24px; background: #161618; color: #fff; max-width: min(400px, calc(100vw - 32px)); padding: 24px; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog h2 { margin: 0 0 6px; font-size: 20px; }
+dialog p { margin: 0 0 16px; color: rgba(255,255,255,.75); }
+dialog .links { display: grid; gap: 2px; }
+dialog a { color: #fff; padding: 9px 0; text-underline-offset: 3px; }
+dialog .pill { width: 100%; }
+
+@media (max-width: 560px) {
+  h1 { font-size: 19px; }
+  #plan { left: 16px; right: 16px; top: calc(98px + env(safe-area-inset-top)); max-width: none; }
+  #plan-image { max-height: calc(100dvh - 330px); }
+}
+@media (max-height: 480px) { #plan-map button::before { width: 14px; height: 14px; border-width: 2px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } #spinner { animation-duration: 2.5s; } }

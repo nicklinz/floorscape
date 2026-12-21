@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src https://api.apple-cloudkit.com https://*.icloud-content.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floorscape">
+<meta property="og:title" content="Tour 360°">
+<meta property="og:description" content="Olhe ao redor e vá de cômodo em cômodo, direto no navegador.">
+<meta property="og:image" content="https://nicklinz.github.io/floorscape/tour/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<title>Floorscape</title>
+<link rel="icon" href="../../icon.png">
+<link rel="apple-touch-icon" href="../../icon.png">
+<link rel="stylesheet" href="../tour.css">
+<script type="module" src="../tour.js"></script>
+</head>
+<body>
+<canvas id="view" role="img"></canvas>
+<div id="spots"></div>
+
+<header>
+  <div>
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </div>
+  <nav>
+    <button id="plan-button" class="round" hidden aria-expanded="false" aria-controls="plan">
+      <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h7M11 4v4M11 12v8M15 12h5"/></svg>
+    </button>
+    <button id="fullscreen" class="round" hidden>
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+    </button>
+    <button id="info-button" class="round" hidden>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.2"/></svg>
+    </button>
+  </nav>
+</header>
+
+<section id="plan" hidden>
+  <div id="plan-tabs"></div>
+  <div id="plan-map"><img id="plan-image" alt=""><i id="plan-view" hidden></i></div>
+</section>
+
+<p id="hint" hidden></p>
+<div id="rooms" role="group" hidden></div>
+
+<div id="status" role="status">
+  <div id="spinner"></div>
+  <h2 id="status-title"></h2>
+  <p id="status-text"></p>
+  <p id="old">Este navegador não consegue mostrar o tour.</p>
+  <button id="retry" class="pill" hidden></button>
+</div>
+
+<dialog id="info" aria-labelledby="info-title">
+  <h2 id="info-title"></h2>
+  <p id="info-text"></p>
+  <p class="links">
+    <a id="link-app" href="https://apps.apple.com/app/id6844514236" rel="noopener"></a>
+    <a id="link-report" href="mailto:support@openhouse-app.com"></a>
+    <a id="link-privacy" href="../../privacy.html"></a>
+    <a id="link-imprint" href="../../index.html#imprint"></a>
+  </p>
+  <form method="dialog"><button id="info-close" class="pill"></button></form>
+</dialog>
+</body>
+</html>
