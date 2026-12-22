@@ -1,12 +1,13 @@
 // Floorscape online tours, part 2: the page. Shows panoramas with WebGL and moves from stop to stop.
 import config from "./config.js";
-import { Cloud, Embedded, field, loadTour, parseLink, restingPitch, ring, steps, texts, toScreen, TourError, fromBase64 } from "./core.js";
+import { Cloud, Depth, Embedded, field, fingertip, fromScreen, latitude, loadTour, longitude, parseLink, notePitch, restingPitch, ring, Ruler, size, steps, texts, toScreen, TourError, fromBase64 } from "./core.js";
 
 const $ = id => document.getElementById(id);
 $("old").remove();           // the program runs, so this browser is not too old
 const T = texts(navigator.languages);
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const file = $("tour-data") ? new Embedded(id => $(id)?.textContent) : null; // the tour is in the page, not in iCloud
+const framed = window !== window.parent; // in somebody's website: waits for a tap and leaves the page alone until then
 const RING = 0.46;           // diameter of a floor marker, metres
 
 document.documentElement.lang = T.lang;
@@ -17,12 +18,16 @@ $("link-app").textContent = T.app;
 $("link-report").textContent = T.report;
 $("link-privacy").textContent = T.privacy;
 $("link-imprint").textContent = T.imprint;
-$("info-close").textContent = T.close;
+$("info-close").textContent = $("contact-close").textContent = T.close;
+$("contact-button").textContent = T.contact;
+$("note-close").setAttribute("aria-label", T.close);
+$("start").firstElementChild.textContent = T.start;
 // Only for tours on our website.
 for (const id of ["info-text", "link-report", "link-privacy", "link-imprint"]) $(id).hidden = !!file;
 $("retry").textContent = T.retry;
 $("hint").textContent = T.hint;
 $("rooms").setAttribute("aria-label", T.rooms);
+$("ruler-button").lastElementChild.textContent = T.measure;
 for (const [id, label] of [["plan-button", T.plan], ["fullscreen", T.fullscreen], ["info-button", T.made]]) {
   $(id).setAttribute("aria-label", label);
   $(id).title = label;
@@ -113,13 +118,17 @@ async function decode(blob) {
 const view = { yaw: 0, pitch: -0.25, zoom: 1, spinYaw: 0, spinPitch: 0 };
 let front = 0;               // layer with the current picture
 let walk = null;             // { start, duration, forward } while two pictures are visible
-let drifting = !calm;        // slow turn until the visitor takes over
+let waiting = framed;        // for a tap on the start button
+let drifting = !calm && !waiting; // slow turn until the visitor takes over
 let resting = true;          // nobody has turned the view since it was put where the next ring is visible
+let seen = null;             // stop whose picture was shown last
 let current = null, tour = null, lastFrame = 0, queued = false;
 
 const fieldOfView = () => field(innerWidth, innerHeight, view.zoom);
+/** What the visitor sees right now, for `toScreen`. */
+const lens = () => ({ yaw: view.yaw, pitch: view.pitch, fov: fieldOfView(), width: innerWidth, height: innerHeight });
 /** The middle of the next ring is where the names of the rooms begin to fade in, so all of it is above them. */
-const rest = yaw => restingPitch(current.stop.links, { yaw, fov: fieldOfView(), height: innerHeight, covered: $("rooms").offsetHeight });
+const rest = (yaw, zoom = view.zoom) => restingPitch(current.stop.links, { yaw, fov: field(innerWidth, innerHeight, zoom), height: innerHeight, covered: $("rooms").offsetHeight });
 
 function redraw() {
   if (queued) return;
@@ -143,6 +152,7 @@ function frame(now) {
     const t = Math.min(1, (now - walk.start) / walk.duration), ease = t * t * (3 - 2 * t);
     k = ease;
     if (walk.forward) [near, far] = steps(ease);
+    if (walk.zoom) view.zoom = walk.zoom + (1 - walk.zoom) * ease;
     if (walk.turn) {
       const s = Math.min(1, ease * 1.6);
       view.yaw = walk.turn.yaw + walk.turn.by * s;
@@ -158,6 +168,8 @@ function frame(now) {
   gl.uniform2f(uniform.steps, front ? far : near, front ? near : far);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   placeSpots();
+  placeNotes();
+  placeMarks();
   pointPlan();
   if (walk || drifting || view.spinYaw || view.spinPitch) redraw();
 }
@@ -167,8 +179,13 @@ function turn(byYaw, byPitch) {
   view.pitch = Math.max(-1.35, Math.min(1.35, view.pitch + byPitch));
 }
 
-/** Brings a new picture in front of the current one. With a `heading` the visitor turns that way and looks ahead. */
+/**
+ * Brings a new picture in front of the current one. With a `heading` the visitor turns that way and looks ahead.
+ * In another room the zoom goes back to normal.
+ */
 function blend(picture, { forward = false, heading = null, duration = 500 } = {}) {
+  const arriving = seen !== current.stop;
+  seen = current.stop;
   if (walk) { front = 1 - front; walk.done(); walk = null; }
   setPicture(1 - front, picture);
   free(picture);
@@ -178,7 +195,7 @@ function blend(picture, { forward = false, heading = null, duration = 500 } = {}
     if (by > Math.PI) by -= 2 * Math.PI;
     if (by < -Math.PI) by += 2 * Math.PI;
     view.spinYaw = view.spinPitch = 0;
-    walk = { start: performance.now(), duration, forward, done, turn: heading === null ? null : { yaw: view.yaw, by, pitch: view.pitch, rest: rest(heading) } };
+    walk = { start: performance.now(), duration, forward, done, zoom: arriving && view.zoom, turn: heading === null ? null : { yaw: view.yaw, by, pitch: view.pitch, rest: rest(heading, 1) } };
     if (walk.turn) resting = true;
     redraw();
   });
@@ -190,6 +207,9 @@ function resize() {
   canvas.height = Math.round(innerHeight * ratio);
   gl.viewport(0, 0, canvas.width, canvas.height);
   if (resting && current && !walk) view.pitch = rest(view.yaw);
+  // The hint and, on phones, the plan are below long names and a logo, too.
+  const bottom = Math.max(...[...document.querySelector("header").children].map(part => part.getBoundingClientRect().bottom));
+  document.documentElement.style.setProperty("--head", `${bottom + 12}px`);
   redraw();
 }
 
@@ -197,9 +217,9 @@ function resize() {
 
 function placeSpots() {
   if (!current) return;
-  const fov = fieldOfView(), size = { yaw: view.yaw, pitch: view.pitch, fov, width: innerWidth, height: innerHeight };
+  const fov = fieldOfView(), here = lens();
   for (const { link, button, circle } of current.spots) {
-    const { away, down, flat } = ring(link.distance), at = toScreen(link.bearing, -down, size);
+    const { away, down, flat } = ring(link.distance), at = toScreen(link.bearing, -down, here);
     const seen = at && at[0] > -40 && at[0] < innerWidth + 40 && at[1] > -40 && at[1] < innerHeight + 40;
     button.hidden = !seen || !!walk;
     if (button.hidden) continue;
@@ -209,6 +229,171 @@ function placeSpots() {
     button.style.transform = `translate(${at[0]}px, ${at[1]}px)`;
   }
 }
+
+// ---------- Info points ----------
+
+let reading = null;          // the point whose text is open
+
+function placeNotes() {
+  if (!current) return;
+  const here = lens();
+  const wide = { fov: field(innerWidth, innerHeight), height: innerHeight }, rings = current.spots.map(s => ({ ...s.link, name: s.name }));
+  for (const point of current.notes) {
+    const at = toScreen(point.note.yaw, notePitch(point.note, rings, wide), here);
+    const seen = at && at[0] > 0 && at[0] < innerWidth && at[1] > 0 && at[1] < innerHeight;
+    point.button.hidden = !!walk;
+    point.button.classList.toggle("away", !seen);
+    if (seen) point.button.style.transform = `translate(${at[0]}px, ${at[1]}px)`;
+    if (point === reading) seen ? placeCard(at) : closeNote();
+  }
+}
+
+/** The text is above its point, or below if there is no room, and always between the title and the names of the rooms. */
+function placeCard([x, y]) {
+  const card = $("note"), w = card.offsetWidth, h = card.offsetHeight, top = y - 28 - h;
+  const left = Math.max(16, Math.min(innerWidth - w - 16, x - w / 2));
+  card.style.transform = `translate(${left}px, ${top >= 76 ? top : Math.max(16, Math.min(innerHeight - h - 80, y + 28))}px)`;
+}
+
+function openNote(point) {
+  touched();
+  closeNote();
+  view.spinYaw = view.spinPitch = 0;
+  faceNote(point);
+  reading = point;
+  point.button.setAttribute("aria-expanded", true);
+  $("note-title").textContent = point.note.title;
+  $("note-text").textContent = point.note.text;
+  $("note").hidden = false;
+  $("note-body").scrollTop = 0;
+  placeNotes();
+  $("note").focus({ preventScroll: true });
+}
+
+function closeNote() {
+  if (!reading) return;
+  const { button } = reading, inside = $("note").contains(document.activeElement);
+  reading = null;
+  button.setAttribute("aria-expanded", false);
+  $("note").hidden = true;
+  // A point out of sight would turn the view back to it.
+  if (inside) (button.classList.contains("away") ? canvas : button).focus({ preventScroll: true });
+}
+
+/** Turns to a point that is out of sight. */
+function faceNote({ note, button }) {
+  if (!button.classList.contains("away") || walk) return;
+  touched();
+  view.yaw = note.yaw;
+  view.pitch = Math.max(-1.35, Math.min(1.35, note.pitch));
+  placeNotes();
+  redraw();
+}
+
+function noteButton(note) {
+  const button = document.createElement("button"), point = { note, button };
+  button.className = "note";
+  button.hidden = true;
+  button.title = note.title;
+  button.setAttribute("aria-label", `${T.note}: ${note.title}`);
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-expanded", false);
+  button.append($("info-button").querySelector("svg").cloneNode(true));
+  button.onfocus = () => faceNote(point);
+  button.onclick = () => (reading === point ? closeNote() : openNote(point));
+  $("notes").append(button);
+  return point;
+}
+
+// ---------- Measuring ----------
+
+let measuring = null;        // { stop, depth, ruler, aiming } while the ruler is on
+
+const maps = new Map();
+
+/** What is known about the distances in this room. Only loaded for visitors who want to measure. */
+function depthOf(stop) {
+  if (!maps.has(stop.id)) {
+    const loading = (file || cloud).content(stop.distances, link?.key).then(content => Depth.open(new Uint8Array(content)));
+    loading.catch(() => maps.delete(stop.id));
+    maps.set(stop.id, loading);
+  }
+  return maps.get(stop.id);
+}
+
+function measure(aiming) {
+  const m = measuring = { stop: current.stop, depth: depthOf(current.stop), ruler: null, aiming };
+  closeNote();
+  touched();
+  view.spinYaw = view.spinPitch = 0;
+  say(aiming ? T.aim : T.first);
+  document.body.classList.add("measuring");
+  $("marks").classList.toggle("aiming", aiming);
+  $("marks").hidden = false;
+  $("ruler-button").setAttribute("aria-pressed", true);
+  if (aiming) canvas.focus({ preventScroll: true });
+  m.depth.then(depth => {
+    if (depth) { m.ruler = new Ruler(depth); return; }
+    m.stop.distances = ""; // damaged: here is nothing to measure
+    if (measuring === m) { putAway(); offerRuler(); }
+  }, () => { if (measuring === m) { putAway(); say(T.offline); } });
+  redraw();
+}
+
+function putAway() {
+  measuring = null;
+  say("");
+  document.body.classList.remove("measuring");
+  $("marks").hidden = true;
+  $("ruler-button").setAttribute("aria-pressed", false);
+}
+
+/** The ruler is only there where something can be measured. */
+function offerRuler() { $("ruler").hidden = !current.stop.distances || !Depth.supported(); }
+
+function say(text) {
+  $("ruler-text").textContent = text;
+  $("ruler-text").classList.remove("quiet");
+}
+
+async function mark(x, y) {
+  const m = measuring, d = fromScreen(x, y, lens()), finger = fingertip(view.zoom, 2 * Math.tan(fieldOfView() / 2) / innerHeight);
+  await m.depth.catch(() => null);
+  if (measuring !== m || !m.ruler || walk) return;
+  const { ruler } = m;
+  ruler.tap(d, finger);
+  say(ruler.problem ? T[ruler.problem] : ruler.length ? roughly(ruler.length) : T.second);
+  // The length is already in the picture. Screen readers still say it.
+  $("ruler-text").classList.toggle("quiet", !ruler.problem && !!ruler.length);
+  placeMarks();
+}
+
+const roughly = length => T.roughly.replace("%", size(length, navigator.language));
+
+function placeMarks() {
+  if (!measuring) return;
+  const { ruler } = measuring, here = lens(), spots = ruler?.spots || [], label = $("marks").querySelector("span");
+  const place = d => toScreen(longitude(d), latitude(d), here);
+  const dots = spots.map(s => place(s.direction));
+  $("marks").querySelectorAll("circle").forEach((circle, i) => {
+    const at = dots[i];
+    circle.style.display = at ? "" : "none";
+    if (at) { circle.setAttribute("cx", at[0]); circle.setAttribute("cy", at[1]); }
+  });
+  const points = spots.length === 2 ? ruler.depth.line(...spots).map(place) : [];
+  const way = points.map((p, i) => p && `${points[i - 1] ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).filter(Boolean).join("");
+  $("marks").querySelectorAll("path").forEach(path => path.setAttribute("d", way));
+  // In the middle of the part of the line that is in sight, a little above it, and above a dot rather than on it.
+  const seen = points.filter(p => p && p[0] > 0 && p[0] < innerWidth && p[1] > 0 && p[1] < innerHeight), middle = seen[seen.length >> 1];
+  label.hidden = !middle;
+  if (!middle) return;
+  label.textContent = roughly(ruler.length);
+  const half = label.offsetWidth / 2 + 12, x = Math.max(half, Math.min(innerWidth - half, middle[0])), y = middle[1] - 32;
+  const hit = dots.filter(d => d && Math.abs(d[0] - x) < half && Math.abs(d[1] - y) < 32).map(d => d[1]);
+  label.style.transform = `translate(${x}px, ${Math.max(32, hit.length ? Math.min(...hit) - 32 : y)}px) translate(-50%, -50%)`;
+}
+
+$("ruler-button").onclick = e => (measuring ? putAway() : measure(!e.detail)); // no detail: with the keyboard
 
 // ---------- Moving through the tour ----------
 
@@ -234,8 +419,10 @@ async function go(stop, { heading = null, forward = false } = {}) {
   if (ticket !== move) { free(blurred); return sharp.then(free, () => {}); }
 
   busy(false); // whatever was said about the last room
+  const first = !current;
   enter(stop);
-  if (ready || blurred) await blend(ready || blurred, { heading: heading ?? view.yaw, forward, duration: forward ? 850 : 400 });
+  if (first && resting) view.pitch = rest(view.yaw);
+  if (ready || blurred) await blend(ready || blurred, { heading, forward, duration: forward ? 850 : 400 });
   if (ready) prefetch(stop); else await sharpen(stop, ticket, sharp);
 }
 
@@ -255,13 +442,16 @@ async function sharpen(stop, ticket, loading = picture(stop).then(decode)) {
 
 /** Neighbours are the likely next step. */
 function prefetch(stop) {
-  if (navigator.connection?.saveData) return;
+  if (waiting || navigator.connection?.saveData) return;
   for (const l of stop.links.slice(0, 3)) picture(tour.stops.find(s => s.id === l.id)).catch(() => {});
 }
 
 function enter(stop) {
   const walked = $("spots").contains(document.activeElement); // with the keyboard, on a ring that is about to go
-  $("spots").textContent = "";
+  closeNote();
+  const measured = measuring;
+  if (measured) putAway();
+  $("spots").textContent = $("notes").textContent = "";
   const spots = stop.links.map(l => {
     const target = tour.stops.find(s => s.id === l.id);
     const button = document.createElement("button"), circle = document.createElement("i"), name = document.createElement("span");
@@ -272,15 +462,19 @@ function enter(stop) {
     button.append(circle, name);
     button.onclick = () => { touched(); go(target, { heading: l.bearing, forward: true }); };
     $("spots").append(button);
-    return { link: l, button, circle };
+    return { link: l, button, circle, name: target.name };
   });
-  current = { stop, spots };
+  current = { stop, spots, notes: stop.notes.map(noteButton) };
+  say("");
+  offerRuler();
+  if (measured && !$("ruler").hidden) measure(measured.aiming);
   canvas.setAttribute("aria-label", `${T.tour}: ${stop.name}`);
   for (const b of $("rooms").children) {
     b.setAttribute("aria-current", b.dataset.id === stop.id);
     if (b.dataset.id !== stop.id) continue;
     if (walked) b.focus({ preventScroll: true }); // a screen reader says the room's name
-    b.scrollIntoView({ block: "nearest", inline: "center", behavior: calm ? "auto" : "smooth" });
+    // Not scrollIntoView, which would also scroll the website around the tour.
+    $("rooms").scrollTo({ left: b.offsetLeft - ($("rooms").clientWidth - b.offsetWidth) / 2, behavior: calm ? "auto" : "smooth" });
   }
   if (stop.spot) showPlan(stop.spot.plan); else markPlan();
 }
@@ -336,6 +530,7 @@ function togglePlan(open = $("plan").hidden) {
 
 const fingers = new Map();
 let spread = 0, moved = 0, speed = [0, 0];
+let press = null;            // the finger that may become a tap
 
 function touched() {
   drifting = resting = false;
@@ -344,7 +539,9 @@ function touched() {
 
 canvas.addEventListener("pointerdown", e => {
   touched();
+  closeNote();
   fingers.set(e.pointerId, e);
+  press = fingers.size === 1 && !e.button ? e : null;
   canvas.setPointerCapture(e.pointerId);
   canvas.classList.add("dragging");
   view.spinYaw = view.spinPitch = 0;
@@ -354,6 +551,7 @@ canvas.addEventListener("pointerdown", e => {
 canvas.addEventListener("pointermove", e => {
   const before = fingers.get(e.pointerId);
   if (!before) return;
+  if (press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 8) press = null;
   fingers.set(e.pointerId, e);
   if (fingers.size === 2) {
     const [a, b] = [...fingers.values()], now = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -373,35 +571,69 @@ canvas.addEventListener("pointermove", e => {
 for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, e => {
   if (!fingers.delete(e.pointerId) || fingers.size) return;
   canvas.classList.remove("dragging");
+  if (measuring && press && type === "pointerup" && !walk) {
+    if (measuring.aiming) { measuring.aiming = false; $("marks").classList.remove("aiming"); }
+    mark(press.clientX, press.clientY);
+  }
+  press = null;
   // Let go while moving: the view swings on and slows down.
   if (!calm && e.timeStamp - moved < 60) [view.spinYaw, view.spinPitch] = [[speed[0], 4], [speed[1], 1.2]].map(([v, max]) => Math.max(-max, Math.min(max, v)));
   redraw();
 });
-canvas.addEventListener("wheel", e => {
-  e.preventDefault();
-  touched();
-  zoom(Math.exp(e.deltaY * 0.0012));
-}, { passive: false });
-canvas.addEventListener("dblclick", () => { view.zoom = view.zoom < 0.8 ? 1 : 0.55; redraw(); });
+// In somebody's website the wheel belongs to the tour from a click on it until the pointer leaves.
+let holding = !framed;
+addEventListener("pointerdown", () => { holding = true; }, true);
+if (framed) document.documentElement.addEventListener("pointerleave", () => { holding = false; });
+for (const part of [canvas, $("spots"), $("notes")]) {
+  part.addEventListener("wheel", e => {
+    // Two fingers on a trackpad arrive as small steps with the control key.
+    if (waiting || !(holding || e.ctrlKey)) return;
+    e.preventDefault();
+    touched();
+    zoom(Math.exp(e.ctrlKey ? Math.max(-25, Math.min(25, e.deltaY)) * 0.01 : e.deltaY * 0.0012));
+  }, { passive: false });
+  // Safari has events of its own for that. On a touchscreen they come on top of the fingers, which have done it already.
+  let scale = 1;
+  for (const type of ["gesturestart", "gesturechange"]) part.addEventListener(type, e => {
+    if (waiting) return;
+    e.preventDefault();
+    if (type === "gesturechange" && !fingers.size) { touched(); zoom(scale / e.scale); }
+    scale = e.scale;
+  });
+}
+canvas.addEventListener("dblclick", () => { if (measuring) return; view.zoom = view.zoom < 0.8 ? 1 : 0.55; redraw(); });
 
 function zoom(factor) {
+  if (walk) walk.zoom = false; // the visitor decides
   view.zoom = Math.max(0.35, Math.min(1.3, view.zoom * factor));
   redraw();
 }
 
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("info").open || !tour) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") || !tour || waiting) return;
   const step = { ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.12], ArrowDown: [0, -0.12] }[e.key];
-  if (step) { touched(); turn(...step); redraw(); e.preventDefault(); }
+  if (step?.[1] && $("note").contains(document.activeElement) && $("note-body").scrollHeight > $("note-body").clientHeight) {
+    $("note-body").scrollBy(0, -Math.sign(step[1]) * 60);
+    e.preventDefault();
+  } else if (step) { touched(); turn(...step); redraw(); e.preventDefault(); }
   else if (e.key === "+" || e.key === "=") { touched(); zoom(0.85); }
   else if (e.key === "-") { touched(); zoom(1.18); }
+  else if (e.key === "Escape" && reading) closeNote();
+  else if (e.key === "Escape" && measuring) { putAway(); $("ruler-button").focus({ preventScroll: true }); }
+  else if ((e.key === "Enter" || e.key === " ") && measuring?.aiming && document.activeElement === canvas) { mark(innerWidth / 2, innerHeight / 2); e.preventDefault(); }
   else if (e.key === "Escape" && !$("plan").hidden) togglePlan(false);
 });
 
 $("plan-button").onclick = () => { touched(); togglePlan(); };
-$("info-button").onclick = () => ($("info").showModal ? $("info").showModal() : $("info").setAttribute("open", ""));
-$("info").querySelector("form").onsubmit = e => { if (!$("info").showModal) { e.preventDefault(); $("info").removeAttribute("open"); } };
-$("fullscreen").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+$("note-close").onclick = closeNote;
+for (const [button, dialog] of [[$("info-button"), $("info")], [$("contact-button"), $("contact")]]) {
+  button.onclick = () => (dialog.showModal ? dialog.showModal() : dialog.setAttribute("open", ""));
+  dialog.querySelector("form").onsubmit = e => { if (!dialog.showModal) { e.preventDefault(); dialog.removeAttribute("open"); } };
+}
+$("fullscreen").onclick = () => {
+  if (!document.fullscreenEnabled) return ownTab();
+  document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+};
 canvas.addEventListener("webglcontextlost", e => e.preventDefault());
 canvas.addEventListener("webglcontextrestored", async () => {
   setUpGraphics();
@@ -412,6 +644,56 @@ canvas.addEventListener("webglcontextrestored", async () => {
 addEventListener("hashchange", () => location.reload());
 addEventListener("resize", () => uniform && resize());
 addEventListener("online", () => { if (!$("status").hidden && !$("retry").hidden) $("retry").click(); });
+
+// ---------- In somebody's website ----------
+
+/** The same tour with the whole window to itself. */
+const ownTab = () => window.open(location.href, "_blank", "noopener");
+/** A page without https may not decrypt anything, not even in a frame. */
+const locked = framed && !file && !isSecureContext;
+
+if (framed) {
+  document.body.classList.add("waiting");
+  document.documentElement.classList.add("framed");
+  for (const id of ["link-app", "link-privacy", "link-imprint"]) $(id).target = "_blank";
+}
+
+$("start").onclick = () => {
+  if (locked) return ownTab();
+  waiting = false;
+  drifting = !calm && resting;
+  document.body.classList.remove("waiting");
+  $("start").hidden = true;
+  canvas.focus({ preventScroll: true });
+  if (current) prefetch(current.stop);
+  redraw();
+};
+
+// ---------- Contact ----------
+
+/** Who shows the tour, if they want visitors to know. */
+function showContact({ name, company, phone, dial, email, logo }) {
+  for (const id of logo ? ["logo", "contact-logo"] : []) {
+    const image = $(id);
+    image.hidden = false;
+    image.onload = resize; // the title moves
+    image.onerror = () => { image.hidden = true; resize(); };
+    image.src = `data:image/jpeg;base64,${logo}`;
+  }
+  $("logo").alt = company || name;
+  $("contact-button").hidden = !(name || company || phone || email);
+  $("contact-company").textContent = company || name;
+  $("contact-name").textContent = company && name;
+  $("contact").setAttribute("aria-label", T.contact);
+  const subject = tour.title && `?subject=${encodeURIComponent(tour.title)}`;
+  for (const [id, text, address, label] of [["contact-phone", phone, `tel:${dial}`, T.call], ["contact-mail", email, `mailto:${email}${subject}`, T.mail]]) {
+    $(id).hidden = !text;
+    if (!text) continue;
+    $(id).textContent = text;
+    $(id).href = address;
+    $(id).setAttribute("aria-label", `${label}: ${text}`);
+  }
+}
 
 // ---------- Start ----------
 
@@ -441,6 +723,11 @@ function fail(error, again) {
 
 async function start() {
   if (!gl) return status(T.nogl, "");
+  if (locked) {
+    $("title").textContent = T.tour;
+    $("start").hidden = false;
+    return busy(false);
+  }
   status(T.loading, "", { spinner: true });
   try {
     if (file) tour = file.tour();
@@ -453,12 +740,10 @@ async function start() {
   } catch (e) { return fail(e); }
 
   setUpGraphics();
-  resize();
   document.title = tour.title || document.title;
   $("title").textContent = tour.title;
   $("subtitle").textContent = tour.subtitle;
-  // Below long names, too.
-  $("hint").style.marginTop = `${Math.max(0, $("title").parentElement.getBoundingClientRect().bottom - 64)}px`;
+  if (tour.contact && !link?.neutral) showContact(tour.contact);
   // With the whole link, because nobody can check an encrypted tour without its key.
   if (link) $("link-report").href += `?subject=${encodeURIComponent(`Floorscape: ${T.report} (${link.id})`)}&body=${encodeURIComponent(`\n\n${location.href}`)}`;
   for (const stop of tour.stops) {
@@ -476,14 +761,16 @@ async function start() {
   });
   if (tour.plans.length) showPlan(0);
   $("plan-button").hidden = !tour.plans.length;
-  $("fullscreen").hidden = !document.fullscreenEnabled;
+  $("fullscreen").hidden = !document.fullscreenEnabled && !framed; // phones may only offer a tab of its own
   $("info-button").hidden = $("rooms").hidden = $("hint").hidden = false;
+  resize();
   if (tour.plans.length && innerWidth > 900) togglePlan(true);
 
   // First look towards the nearest neighbour, where the tour continues.
   const first = tour.stops[0];
   if (first.links.length) view.yaw = first.links.reduce((a, b) => (a.distance < b.distance ? a : b)).bearing;
   busy(false);
+  $("start").hidden = !waiting;
   await go(first);
 }
 

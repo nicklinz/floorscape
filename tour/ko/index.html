@@ -22,15 +22,26 @@
 <script type="module" src="../tour.js"></script>
 </head>
 <body>
-<canvas id="view" role="img"></canvas>
+<canvas id="view" role="img" tabindex="-1"></canvas>
+<div id="notes"></div>
 <div id="spots"></div>
+<div id="marks" hidden>
+  <svg><path class="shade"/><path/><circle r="7"/><circle r="7"/></svg>
+  <span></span>
+  <i></i>
+</div>
+<button id="start" hidden><span class="pill"></span></button>
 
 <header>
   <div>
-    <h1 id="title"></h1>
-    <p id="subtitle"></p>
+    <img id="logo" hidden>
+    <div>
+      <h1 id="title"></h1>
+      <p id="subtitle"></p>
+    </div>
   </div>
   <nav>
+    <button id="contact-button" class="pill" hidden></button>
     <button id="plan-button" class="round" hidden aria-expanded="false" aria-controls="plan">
       <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h7M11 4v4M11 12v8M15 12h5"/></svg>
     </button>
@@ -51,6 +62,24 @@
 <p id="hint" hidden></p>
 <div id="rooms" role="group" hidden></div>
 
+<div id="ruler" hidden>
+  <p id="ruler-text" role="status"></p>
+  <button id="ruler-button" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 16.5L16.5 3 21 7.5 7.5 21zM7 12.5l2 2M10 9.5l3 3M13 6.5l2 2"/></svg>
+    <span></span>
+  </button>
+</div>
+
+<div id="note" role="dialog" aria-labelledby="note-title" tabindex="-1" hidden>
+  <div id="note-body">
+    <h2 id="note-title"></h2>
+    <p id="note-text"></p>
+  </div>
+  <button id="note-close" class="round">
+    <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+  </button>
+</div>
+
 <div id="status" role="status">
   <div id="spinner"></div>
   <h2 id="status-title"></h2>
@@ -59,14 +88,23 @@
   <button id="retry" class="pill" hidden></button>
 </div>
 
+<dialog id="contact">
+  <img id="contact-logo" alt="" hidden>
+  <h2 id="contact-company"></h2>
+  <p id="contact-name"></p>
+  <a id="contact-phone" class="pill" hidden></a>
+  <a id="contact-mail" class="pill" hidden></a>
+  <form method="dialog"><button id="contact-close" class="pill"></button></form>
+</dialog>
+
 <dialog id="info" aria-labelledby="info-title">
   <h2 id="info-title"></h2>
   <p id="info-text"></p>
   <p class="links">
     <a id="link-app" href="https://apps.apple.com/app/id6844514236" rel="noopener"></a>
     <a id="link-report" href="mailto:support@openhouse-app.com"></a>
-    <a id="link-privacy" href="../../privacy.html"></a>
-    <a id="link-imprint" href="../../index.html#imprint"></a>
+    <a id="link-privacy" href="../../privacy.html" rel="noopener"></a>
+    <a id="link-imprint" href="../../index.html#imprint" rel="noopener"></a>
   </p>
   <form method="dialog"><button id="info-close" class="pill"></button></form>
 </dialog>
